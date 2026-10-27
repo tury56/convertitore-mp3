@@ -1,0 +1,263 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Convertitore MP3</title>
+<style>
+  :root {
+    --bg: #f6f5f1; --card: #ffffff; --text: #1d1d1b; --muted: #6b6a65;
+    --accent: #2f6fed; --accent-text: #ffffff; --border: #dcdad3;
+    --ok: #1c7c4a; --err: #b3261e; --bar: #e6e4dd;
+    color-scheme: light;
+    box-sizing: border-box;
+    padding-top: env(safe-area-inset-top, 0px);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #161614; --card: #22221f; --text: #efeee9; --muted: #a09f98;
+      --accent: #6c9bff; --accent-text: #0e1b36; --border: #3a3935;
+      --ok: #62d296; --err: #ff8a80; --bar: #3a3935;
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #161614; --card: #22221f; --text: #efeee9; --muted: #a09f98;
+    --accent: #6c9bff; --accent-text: #0e1b36; --border: #3a3935;
+    --ok: #62d296; --err: #ff8a80; --bar: #3a3935;
+    color-scheme: dark;
+  }
+  html { scroll-padding-top: env(safe-area-inset-top, 0px); }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    line-height: 1.45;
+  }
+  main { max-width: 640px; margin: 0 auto; padding: 20px 16px 40px; }
+  h1 { font-size: 1.5rem; margin: 8px 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 20px; }
+  .card {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 14px; padding: 16px; margin-bottom: 14px;
+  }
+  label { display: block; font-weight: 600; margin-bottom: 6px; }
+  select {
+    width: 100%; padding: 12px; font-size: 1rem; border-radius: 10px;
+    border: 1px solid var(--border); background: var(--bg); color: var(--text);
+  }
+  .drop {
+    border: 2px dashed var(--border); border-radius: 14px; padding: 28px 16px;
+    text-align: center; cursor: pointer; background: var(--card);
+    margin-bottom: 14px; transition: border-color .15s, background .15s;
+  }
+  .drop.over { border-color: var(--accent); }
+  .drop strong { display: block; font-size: 1.1rem; margin-bottom: 4px; }
+  .drop span { color: var(--muted); font-size: .92rem; }
+  button {
+    font: inherit; font-weight: 600; padding: 12px 18px; border-radius: 10px;
+    border: 0; background: var(--accent); color: var(--accent-text); cursor: pointer;
+    width: 100%;
+  }
+  button:disabled { opacity: .45; cursor: default; }
+  button.ghost {
+    background: transparent; color: var(--text); border: 1px solid var(--border);
+    margin-top: 8px;
+  }
+  .item { padding: 10px 0; border-bottom: 1px solid var(--border); }
+  .item:last-child { border-bottom: 0; }
+  .row { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; }
+  .name { font-weight: 600; word-break: break-all; }
+  .st { font-size: .9rem; white-space: nowrap; color: var(--muted); }
+  .st.ok { color: var(--ok); } .st.err { color: var(--err); }
+  .bar { height: 6px; background: var(--bar); border-radius: 3px; margin-top: 8px; overflow: hidden; }
+  .bar > i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .15s; }
+  .item a { color: var(--accent); font-size: .92rem; }
+  .note { color: var(--muted); font-size: .88rem; margin-top: 12px; }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Convertitore MP3</h1>
+  <p class="sub">Converte audio e video in MP3 direttamente nel tuo dispositivo. I file non vengono caricati da nessuna parte.</p>
+
+  <div class="card">
+    <label for="qual">Qualità</label>
+    <select id="qual">
+      <option value="128">128 kbps – leggero</option>
+      <option value="192" selected>192 kbps – buona</option>
+      <option value="256">256 kbps – alta</option>
+      <option value="320">320 kbps – massima</option>
+    </select>
+  </div>
+
+  <div class="drop" id="drop" role="button" tabindex="0">
+    <strong>Scegli o trascina i file qui</strong>
+    <span>WAV, FLAC, OGG, M4A, AAC, MP4… (dipende dal tuo browser)</span>
+  </div>
+  <input type="file" id="file" multiple class="hidden">
+
+  <div class="card hidden" id="listCard">
+    <div id="list"></div>
+    <button id="dl" class="hidden" style="margin-top:14px">Scarica tutto (ZIP)</button>
+    <button id="clear" class="ghost">Svuota elenco</button>
+    <p class="note hidden" id="zipNote">Gli MP3 arrivano in un unico file ZIP: aprilo con l’app File del telefono o con il computer per estrarli.</p>
+  </div>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script>
+(function () {
+  var items = [];
+  var downloads = null;
+  var busy = false;
+
+  var $ = function (id) { return document.getElementById(id); };
+  var drop = $("drop"), fileInput = $("file"), list = $("list");
+
+  drop.addEventListener("click", function () { fileInput.click(); });
+  drop.addEventListener("keydown", function (e) { if (e.key === "Enter" || e.key === " ") fileInput.click(); });
+  fileInput.addEventListener("change", function () { addFiles(fileInput.files); fileInput.value = ""; });
+  ["dragenter", "dragover"].forEach(function (ev) {
+    drop.addEventListener(ev, function (e) { e.preventDefault(); drop.classList.add("over"); });
+  });
+  ["dragleave", "drop"].forEach(function (ev) {
+    drop.addEventListener(ev, function (e) { e.preventDefault(); drop.classList.remove("over"); });
+  });
+  drop.addEventListener("drop", function (e) { addFiles(e.dataTransfer.files); });
+  $("clear").addEventListener("click", function () { if (!busy) { items = []; render(); } });
+  $("dl").addEventListener("click", downloadZip);
+
+  function addFiles(fl) {
+    for (var i = 0; i < fl.length; i++) {
+      items.push({ file: fl[i], status: "wait", progress: 0, blob: null, msg: "", kbps: parseInt($("qual").value, 10) });
+    }
+    render();
+    run();
+  }
+
+  async function run() {
+    if (busy) return;
+    busy = true;
+    for (var i = 0; i < items.length; i++) {
+      var it = items[i];
+      if (it.status !== "wait") continue;
+      it.status = "work";
+      render();
+      try {
+        it.blob = await convert(it);
+        it.status = "ok";
+      } catch (err) {
+        it.status = "err";
+        it.msg = "Formato non leggibile da questo browser";
+      }
+      render();
+    }
+    busy = false;
+  }
+
+  var OK_RATES = [8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100, 48000];
+
+  function toInt16(f32) {
+    var out = new Int16Array(f32.length);
+    for (var i = 0; i < f32.length; i++) {
+      var s = Math.max(-1, Math.min(1, f32[i]));
+      out[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
+    }
+    return out;
+  }
+
+  async function convert(it) {
+    var Ctx = window.AudioContext || window.webkitAudioContext;
+    var ctx = new Ctx();
+    var buf = await it.file.arrayBuffer();
+    var audio = await ctx.decodeAudioData(buf);
+    try { ctx.close(); } catch (e) {}
+
+    if (OK_RATES.indexOf(audio.sampleRate) === -1) {
+      var off = new OfflineAudioContext(audio.numberOfChannels, Math.ceil(audio.duration * 44100), 44100);
+      var src = off.createBufferSource();
+      src.buffer = audio; src.connect(off.destination); src.start();
+      audio = await off.startRendering();
+    }
+
+    var ch = Math.min(audio.numberOfChannels, 2);
+    var left = toInt16(audio.getChannelData(0));
+    var right = ch > 1 ? toInt16(audio.getChannelData(1)) : null;
+    var enc = new lamejs.Mp3Encoder(ch, audio.sampleRate, it.kbps);
+    var parts = [], block = 1152, total = left.length;
+
+    for (var i = 0, n = 0; i < total; i += block, n++) {
+      var l = left.subarray(i, i + block);
+      var chunk = ch > 1 ? enc.encodeBuffer(l, right.subarray(i, i + block)) : enc.encodeBuffer(l);
+      if (chunk.length) parts.push(new Uint8Array(chunk));
+      if (n % 300 === 0) {
+        it.progress = i / total;
+        render();
+        await new Promise(function (r) { setTimeout(r, 0); });
+      }
+    }
+    var end = enc.flush();
+    if (end.length) parts.push(new Uint8Array(end));
+    it.progress = 1;
+    return new Blob(parts, { type: "audio/mpeg" });
+  }
+
+  function outName(it, used) {
+    var base = it.file.name.replace(/\.[^.]+$/, "") || "audio";
+    var name = base + ".mp3", k = 2;
+    while (used[name]) { name = base + " (" + (k++) + ").mp3"; }
+    used[name] = true;
+    return name;
+  }
+
+  async function downloadZip() {
+    var zip = new JSZip(), used = {}, n = 0;
+    items.forEach(function (it) {
+      if (it.status === "ok" && it.blob) { zip.file(outName(it, used), it.blob); n++; }
+    });
+    if (!n) return;
+    var blob = await zip.generateAsync({ type: "blob", compression: "STORE" });
+    if (downloads) {
+      try { await downloads.save({ filename: "mp3-convertiti.zip", data: blob }); } catch (e) {}
+    } else {
+      var a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "mp3-convertiti.zip";
+      document.body.appendChild(a); a.click(); a.remove();
+    }
+  }
+
+  function esc(s) {
+    return String(s).replace(/[&<>"]/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c];
+    });
+  }
+
+  function render() {
+    $("listCard").classList.toggle("hidden", items.length === 0);
+    var used = {};
+    list.innerHTML = items.map(function (it) {
+      var label = { wait: "In attesa", work: Math.round(it.progress * 100) + "%", ok: "Pronto", err: "Errore" }[it.status];
+      var cls = it.status === "ok" ? "ok" : it.status === "err" ? "err" : "";
+      var extra = "";
+      if (it.status === "err") extra = '<div class="st err">' + esc(it.msg) + "</div>";
+      if (it.status === "ok" && !downloads && it.blob) {
+        var nm = outName(it, used);
+        extra = '<a href="' + URL.createObjectURL(it.blob) + '" download="' + esc(nm) + '">Scarica ' + esc(nm) + "</a>";
+      }
+      var bar = it.status === "work" ? '<div class="bar"><i style="width:' + Math.round(it.progress * 100) + '%"></i></div>' : "";
+      return '<div class="item"><div class="row"><span class="name">' + esc(it.file.name) +
+        '</span><span class="st ' + cls + '">' + label + " · " + it.kbps + " kbps</span></div>" + bar + extra + "</div>";
+    }).join("");
+    var anyOk = items.some(function (it) { return it.status === "ok"; });
+    $("dl").classList.toggle("hidden", !anyOk);
+    $("zipNote").classList.toggle("hidden", !(anyOk && downloads));
+  }
+})();
+</script>
+</body>
+</html>

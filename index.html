@@ -81,16 +81,23 @@
 <body>
 <main>
   <h1>Convertitore MP3</h1>
-  <p class="sub">Converte audio e video in MP3 direttamente nel tuo dispositivo. I file non vengono caricati da nessuna parte.</p>
+  <p class="sub">Converte audio e video in MP3 o WAV direttamente nel tuo dispositivo. I file non vengono caricati da nessuna parte.</p>
 
   <div class="card">
-    <label for="qual">Qualità</label>
+    <label for="fmt">Formato di uscita</label>
+    <select id="fmt">
+      <option value="mp3" selected>MP3</option>
+      <option value="wav">WAV (senza compressione)</option>
+    </select>
+    <div id="qualBox" style="margin-top:14px">
+    <label for="qual">Qualità MP3</label>
     <select id="qual">
       <option value="128">128 kbps – leggero</option>
       <option value="192" selected>192 kbps – buona</option>
       <option value="256">256 kbps – alta</option>
       <option value="320">320 kbps – massima</option>
     </select>
+    </div>
   </div>
 
   <div class="drop" id="drop" role="button" tabindex="0">
@@ -128,12 +135,15 @@
     drop.addEventListener(ev, function (e) { e.preventDefault(); drop.classList.remove("over"); });
   });
   drop.addEventListener("drop", function (e) { addFiles(e.dataTransfer.files); });
+  $("fmt").addEventListener("change", function () {
+    $("qualBox").classList.toggle("hidden", $("fmt").value === "wav");
+  });
   $("clear").addEventListener("click", function () { if (!busy) { items = []; render(); } });
   $("dl").addEventListener("click", downloadZip);
 
   function addFiles(fl) {
     for (var i = 0; i < fl.length; i++) {
-      items.push({ file: fl[i], status: "wait", progress: 0, blob: null, msg: "", kbps: parseInt($("qual").value, 10) });
+      items.push({ file: fl[i], status: "wait", progress: 0, blob: null, msg: "", kbps: parseInt($("qual").value, 10), fmt: $("fmt").value });
     }
     render();
     run();
@@ -177,6 +187,8 @@
     var audio = await ctx.decodeAudioData(buf);
     try { ctx.close(); } catch (e) {}
 
+    if (it.fmt === "wav") return await encodeWav(it, audio);
+
     if (OK_RATES.indexOf(audio.sampleRate) === -1) {
       var off = new OfflineAudioContext(audio.numberOfChannels, Math.ceil(audio.duration * 44100), 44100);
       var src = off.createBufferSource();
@@ -206,10 +218,41 @@
     return new Blob(parts, { type: "audio/mpeg" });
   }
 
+  async function encodeWav(it, audio) {
+    var ch = Math.min(audio.numberOfChannels, 2);
+    var len = audio.length, rate = audio.sampleRate;
+    var dataSize = len * ch * 2;
+    var buf = new ArrayBuffer(44 + dataSize);
+    var v = new DataView(buf);
+    function str(o, t) { for (var k = 0; k < t.length; k++) v.setUint8(o + k, t.charCodeAt(k)); }
+    str(0, "RIFF"); v.setUint32(4, 36 + dataSize, true); str(8, "WAVE");
+    str(12, "fmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true);
+    v.setUint16(22, ch, true); v.setUint32(24, rate, true);
+    v.setUint32(28, rate * ch * 2, true); v.setUint16(32, ch * 2, true);
+    v.setUint16(34, 16, true); str(36, "data"); v.setUint32(40, dataSize, true);
+    var chans = [];
+    for (var c = 0; c < ch; c++) chans.push(audio.getChannelData(c));
+    var o = 44;
+    for (var i = 0; i < len; i++) {
+      for (var c2 = 0; c2 < ch; c2++) {
+        var x = Math.max(-1, Math.min(1, chans[c2][i]));
+        v.setInt16(o, x < 0 ? x * 0x8000 : x * 0x7fff, true);
+        o += 2;
+      }
+      if (i % 400000 === 0) {
+        it.progress = i / len;
+        render();
+        await new Promise(function (r) { setTimeout(r, 0); });
+      }
+    }
+    it.progress = 1;
+    return new Blob([buf], { type: "audio/wav" });
+  }
+
   function outName(it, used) {
     var base = it.file.name.replace(/\.[^.]+$/, "") || "audio";
-    var name = base + ".mp3", k = 2;
-    while (used[name]) { name = base + " (" + (k++) + ").mp3"; }
+    var ext = "." + (it.fmt || "mp3"), name = base + ext, k = 2;
+    while (used[name]) { name = base + " (" + (k++) + ")" + ext; }
     used[name] = true;
     return name;
   }
@@ -222,11 +265,11 @@
     if (!n) return;
     var blob = await zip.generateAsync({ type: "blob", compression: "STORE" });
     if (downloads) {
-      try { await downloads.save({ filename: "mp3-convertiti.zip", data: blob }); } catch (e) {}
+      try { await downloads.save({ filename: "file-convertiti.zip", data: blob }); } catch (e) {}
     } else {
       var a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
-      a.download = "mp3-convertiti.zip";
+      a.download = "file-convertiti.zip";
       document.body.appendChild(a); a.click(); a.remove();
     }
   }
@@ -251,7 +294,7 @@
       }
       var bar = it.status === "work" ? '<div class="bar"><i style="width:' + Math.round(it.progress * 100) + '%"></i></div>' : "";
       return '<div class="item"><div class="row"><span class="name">' + esc(it.file.name) +
-        '</span><span class="st ' + cls + '">' + label + " · " + it.kbps + " kbps</span></div>" + bar + extra + "</div>";
+        '</span><span class="st ' + cls + '">' + label + " · " + (it.fmt === "wav" ? "WAV" : it.kbps + " kbps") + "</span></div>" + bar + extra + "</div>";
     }).join("");
     var anyOk = items.some(function (it) { return it.status === "ok"; });
     $("dl").classList.toggle("hidden", !anyOk);
